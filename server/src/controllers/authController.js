@@ -21,7 +21,7 @@ const register = async (req, res) => {
 
     const userExists = await User.findOne({ email });
     if (userExists) {
-      return res.status(400).json({ message: 'User already exists' });
+      return res.status(400).json({ message: 'Usuário com este emailjá existe.' });
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -43,7 +43,7 @@ const register = async (req, res) => {
       token: generateToken(user._id, user.role),
     });
   } catch (err) {
-    res.status(500).json({ message: 'Server error', error: err.message });
+    res.status(500).json({ message: 'Não foi possível criar o usuário. Tente novamente.', error: err.message });
   }
 };
 
