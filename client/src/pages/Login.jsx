@@ -23,7 +23,7 @@ export default function Login() {
   };
 
   return (
-    <main className="page-shell page-shell--narrow">
+    <main className="page-shell page-shell--narrow login-page">
       <AppHeader title="Entrar na sua conta">
         <Link to="/">Início</Link>
       </AppHeader>
