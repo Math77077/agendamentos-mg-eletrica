@@ -94,22 +94,22 @@ a:hover {
   border-bottom: 1px solid var(--color-border);
 }
 
-.login-page .app-header {
+.auth-page .app-header {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas:
     "brand nav"
     "title title";
 }
 
-.login-page .app-header__brand {
+.auth-page .app-header__brand {
   grid-area: brand;
 }
 
-.login-page .app-header h1 {
+.auth-page .app-header h1 {
   grid-area: title;
 }
 
-.login-page .app-header__nav {
+.auth-page .app-header__nav {
   grid-area: nav;
 }
 
@@ -454,7 +454,7 @@ li {
     padding-top: 92px;
   }
 
-  .login-page .app-header {
+  .auth-page .app-header {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "title"

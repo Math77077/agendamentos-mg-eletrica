@@ -39,7 +39,7 @@ export default function Register() {
   };
 
   return (
-    <main className="page-shell page-shell--narrow">
+    <main className="page-shell page-shell--narrow auth-page">
       <AppHeader title="Criar conta de usuário">
         <Link to="/">Início</Link>
       </AppHeader>
