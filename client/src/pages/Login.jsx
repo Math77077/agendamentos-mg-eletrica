@@ -18,7 +18,7 @@ export default function Login() {
     try {
       await login(email, password, location.state);
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'Erro ao tentar fazer login.');
+      setErrorMsg(err.response?.data?.message || 'Não foi possível fazer login. Tente novamente.');
     }
   };
 

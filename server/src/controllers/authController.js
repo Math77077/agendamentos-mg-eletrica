@@ -51,19 +51,23 @@ const login = async (req, res) => {
   try {
     const { error } = loginValidation(req.body);
     if (error) {
-      return res.status(400).json({ message: error.details[0].message });
+      const field = error.details[0].path[0];
+      const message = field === 'email'
+        ? 'Informe um email válido.'
+        : 'Informe sua senha.';
+      return res.status(400).json({ message });
     }
 
     const { email, password } = req.body;
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
     if (!user) {
-      return res.status(400).json({ message: 'Invalid credentials' });
+      return res.status(400).json({ message: 'Email não encontrado.' });
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid credentials' });
+      return res.status(400).json({ message: 'Senha incorreta.' });
     }
 
     res.status(200).json({
@@ -74,7 +78,7 @@ const login = async (req, res) => {
       token: generateToken(user._id, user.role),
     });
   } catch (err) {
-    res.status(500).json({ message: 'Server error', error: err.message });
+    res.status(500).json({ message: 'Não foi possível concluir o login. Tente novamente.' });
   }
 };
 
