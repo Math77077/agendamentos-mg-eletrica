@@ -18,3 +18,4 @@ test.html
 
 server/create-admin.js
 server/create-appointment.js
+server/scripts/seedAppointments.js

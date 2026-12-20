@@ -50,7 +50,7 @@ const getAvailabilityData = async (req, res, isAdminView) => {
       },
     };
     const appointments = await Appointment.find(appointmentQuery)
-      .select('appointmentDate service status')
+      .select('appointmentDate service status name')
       .populate('service', 'title durationMinutes')
       .lean();
 
@@ -101,7 +101,9 @@ const getAvailabilityData = async (req, res, isAdminView) => {
         .map((appointment) => {
           const parts = getZonedDateParts(new Date(appointment.appointmentDate));
           return {
+            _id: appointment._id,
             time: `${parts.hour}:${parts.minute}`,
+            name: appointment.name,
             status: appointment.status,
             serviceTitle: appointment.service?.title || 'Serviço removido',
           };

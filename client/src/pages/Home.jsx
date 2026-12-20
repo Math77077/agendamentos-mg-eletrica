@@ -8,6 +8,17 @@ import AppHeader from '../components/AppHeader';
 const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 const MONTH_FORMATTER = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const DATE_FORMATTER = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' });
+const APPOINTMENT_STATUS_LABELS = {
+  pending: 'Pendente',
+  confirmed: 'Confirmado',
+  completed: 'Concluído',
+  cancelled: 'Cancelado',
+};
+const ADMIN_STATUS_ACTIONS = [
+  { status: 'confirmed', label: 'Confirmar' },
+  { status: 'cancelled', label: 'Cancelar' },
+  { status: 'completed', label: 'Concluído' },
+];
 
 const getMonthKey = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -48,6 +59,8 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [updatingAppointmentId, setUpdatingAppointmentId] = useState(null);
+  const [appointmentStatusError, setAppointmentStatusError] = useState('');
 
   useEffect(() => {
     async function fetchServices() {
@@ -242,6 +255,23 @@ export default function Home() {
     }
   };
 
+  const handleAdminStatusChange = async (appointmentId, status) => {
+    setAppointmentStatusError('');
+    setUpdatingAppointmentId(appointmentId);
+
+    try {
+      await api.patch(`/appointments/${appointmentId}/status`, { status });
+      await fetchAvailability();
+    } catch (error) {
+      console.error('Erro ao atualizar status do agendamento:', error);
+      setAppointmentStatusError(
+        error.response?.data?.message || 'Não foi possível atualizar o agendamento.'
+      );
+    } finally {
+      setUpdatingAppointmentId(null);
+    }
+  };
+
   const changeMonth = (amount) => {
     setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1));
     setSelectedDate('');
@@ -343,6 +373,8 @@ export default function Home() {
                       <tr key={`week-${weekIndex}`}>
                         {calendarCells.slice(weekIndex * 7, weekIndex * 7 + 7).map((cell) => {
                           const day = cell.data;
+                          const dayCannotBeSelected = calendarLoading
+                            || (!isAdmin && (day?.isPast || !day?.isOpen));
                           const isSelected = selectedDate === cell.date;
                           const isUnavailable = day?.isOpen && !day.slots.some((slot) => slot.available);
 
@@ -357,7 +389,7 @@ export default function Home() {
                                     setSelectedTime('');
                                     setFeedback(null);
                                   }}
-                                  disabled={day.isPast || !day.isOpen || calendarLoading}
+                                  disabled={dayCannotBeSelected}
                                   aria-pressed={isSelected}
                                   aria-label={`${cell.date}${!day.isOpen ? ', sem atendimento' : isUnavailable ? ', sem horários disponíveis' : ''}`}
                                   style={{
@@ -369,8 +401,8 @@ export default function Home() {
                                     backgroundColor: isUnavailable ? '#f8d7da' : '#fff',
                                     textAlign: 'left',
                                     padding: '4px',
-                                    cursor: day.isPast || !day.isOpen ? 'not-allowed' : 'pointer',
-                                    opacity: day.isPast || !day.isOpen ? 0.5 : 1,
+                                    cursor: dayCannotBeSelected ? 'not-allowed' : 'pointer',
+                                    opacity: dayCannotBeSelected ? 0.5 : 1,
                                   }}
                                 >
                                   <strong>{Number(cell.date.slice(-2))}</strong>
@@ -429,16 +461,39 @@ export default function Home() {
                   <h2 id="selected-day-heading">{formatDate(selectedDate)}</h2>
 
                   {isAdmin && selectedDay.appointments?.length > 0 && (
-                    <ul aria-label="Agendamentos do dia">
-                      {selectedDay.appointments.map((appointment, index) => (
-                        <li key={`${appointment.time}-${appointment.status}-${index}`}>
-                          <span style={{ color: getDayStatusColor(appointment.status) }}>
-                            {appointment.time} — {appointment.status === 'pending' ? 'Pendente' : appointment.status === 'confirmed' ? 'Confirmado' : 'Concluído'}
-                          </span>
-                          {' — '}{appointment.serviceTitle}
-                        </li>
-                      ))}
+                    <ul aria-label="Agendamentos do dia" style={{ padding: 0, listStyle: 'none' }}>
+                      {selectedDay.appointments.map((appointment) => {
+                        const isUpdating = updatingAppointmentId === appointment._id;
+
+                        return (
+                          <li key={appointment._id} style={{ marginBottom: '14px' }}>
+                            <div>
+                              <strong>{appointment.time} — {appointment.name || 'Nome não informado'}</strong>
+                              {' — '}{appointment.serviceTitle}
+                              {' — '}
+                              <span style={{ color: getDayStatusColor(appointment.status) }}>
+                                {APPOINTMENT_STATUS_LABELS[appointment.status] || appointment.status}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                              {ADMIN_STATUS_ACTIONS.map((action) => (
+                                <button
+                                  key={action.status}
+                                  type="button"
+                                  onClick={() => handleAdminStatusChange(appointment._id, action.status)}
+                                  disabled={isUpdating || appointment.status === action.status}
+                                >
+                                  {action.label}
+                                </button>
+                              ))}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
+                  )}
+                  {isAdmin && appointmentStatusError && (
+                    <p role="alert">{appointmentStatusError}</p>
                   )}
 
                   <fieldset style={{ margin: '12px 0', padding: '12px' }}>
