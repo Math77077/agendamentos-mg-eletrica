@@ -21,7 +21,7 @@ const register = async (req, res) => {
 
     const userExists = await User.findOne({ email });
     if (userExists) {
-      return res.status(400).json({ message: 'Usuário com este emailjá existe.' });
+      return res.status(400).json({ message: 'Usuário com este email já existe.' });
     }
 
     const salt = await bcrypt.genSalt(10);

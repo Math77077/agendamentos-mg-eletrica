@@ -44,6 +44,7 @@ export default function Home() {
   const [calendarDays, setCalendarDays] = useState([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [calendarError, setCalendarError] = useState('');
+  const [servicesError, setServicesError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
@@ -62,10 +63,7 @@ export default function Home() {
         }
       } catch (error) {
         console.error('Erro ao buscar serviços:', error);
-        setFeedback({
-          type: 'error',
-          text: error.response?.data?.message || 'Não foi possível carregar os serviços.',
-        });
+        setServicesError(error.response?.data?.message || 'Não foi possível carregar os serviços.');
       } finally {
         setLoading(false);
       }
@@ -158,6 +156,8 @@ export default function Home() {
   );
   const selectedDay = daysByDate.get(selectedDate);
   const availableSlots = selectedDay?.slots.filter((slot) => slot.available) || [];
+  const hasSelectedAvailableTime = availableSlots.some((slot) => slot.time === selectedTime);
+  const isAppointmentSubmitted = feedback?.type === 'success';
   const firstWeekday = (new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay() + 6) % 7;
   const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
   const calendarCells = [
@@ -176,6 +176,7 @@ export default function Home() {
 
     const customerName = name.trim() || user?.name?.trim() || '';
     const normalizedPhone = phone.replace(/\D/g, '');
+    const normalizedAddress = address.trim();
     const missingFields = [];
 
     if (!selectedService) missingFields.push('serviço');
@@ -183,13 +184,18 @@ export default function Home() {
     if (!selectedTime) missingFields.push('horário');
     if (!customerName) missingFields.push('nome');
     if (!normalizedPhone) missingFields.push('telefone / WhatsApp');
-    if (!address.trim()) missingFields.push('endereço completo');
+    if (!normalizedAddress) missingFields.push('endereço completo');
 
     if (missingFields.length > 0) {
       setFeedback({
         type: 'error',
         text: `Preencha os campos obrigatórios: ${missingFields.join(', ')}.`,
       });
+      return;
+    }
+
+    if (normalizedAddress.length < 5) {
+      setFeedback({ type: 'error', text: 'O endereço deve ter pelo menos 5 caracteres.' });
       return;
     }
 
@@ -214,12 +220,10 @@ export default function Home() {
         appointmentDate: selectedSlot.appointmentDate,
         name: customerName,
         phone: normalizedPhone,
-        address: address.trim(),
+        address: normalizedAddress,
       });
 
       setFeedback({ type: 'success', text: 'Agendamento solicitado com sucesso!' });
-      setSelectedDate('');
-      setSelectedTime('');
       setName('');
       setPhone('');
       setAddress('');
@@ -242,11 +246,14 @@ export default function Home() {
     setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1));
     setSelectedDate('');
     setSelectedTime('');
+    setFeedback(null);
     setCalendarLoading(true);
   };
 
   const handleServiceChange = (event) => {
     setSelectedService(event.target.value);
+    setSelectedTime('');
+    setFeedback(null);
     setCalendarLoading(true);
   };
 
@@ -286,18 +293,18 @@ export default function Home() {
         <>
           <p>Escolha um serviço e consulte o calendário para ver os horários disponíveis.</p>
 
-          {feedback && (
+          {servicesError && (
             <div
-              role="status"
+              role="alert"
               style={{
                 padding: '10px',
                 marginBottom: '15px',
                 borderRadius: '4px',
-                backgroundColor: feedback.type === 'success' ? '#d4edda' : '#f8d7da',
-                color: feedback.type === 'success' ? '#155724' : '#721c24',
+                backgroundColor: '#f8d7da',
+                color: '#721c24',
               }}
             >
-              {feedback.text}
+              {servicesError}
             </div>
           )}
 
@@ -348,6 +355,7 @@ export default function Home() {
                                   onClick={() => {
                                     setSelectedDate(cell.date);
                                     setSelectedTime('');
+                                    setFeedback(null);
                                   }}
                                   disabled={day.isPast || !day.isOpen || calendarLoading}
                                   aria-pressed={isSelected}
@@ -446,7 +454,10 @@ export default function Home() {
                             type="button"
                             disabled={!slot.available}
                             aria-pressed={selectedTime === slot.time}
-                            onClick={() => setSelectedTime(slot.time)}
+                            onClick={() => {
+                              setSelectedTime(slot.time);
+                              setFeedback(null);
+                            }}
                             style={{
                               padding: '8px 12px',
                               backgroundColor: selectedTime === slot.time ? '#007bff' : slot.available ? '#d4edda' : '#f8d7da',
@@ -493,88 +504,109 @@ export default function Home() {
                   {canCreateAppointment && selectedDate && selectedDay && (
                     <form onSubmit={handleSubmit} style={{ borderTop: '2px solid #eee', paddingTop: '15px' }}>
                       <h3>
-                        {selectedTime && availableSlots.some((slot) => slot.time === selectedTime)
-                          ? `${isAdmin ? 'Registrar agendamento' : 'Solicitar'} ${selectedTime}`
-                          : 'Novo agendamento'}
+                        {isAppointmentSubmitted
+                          ? (isAdmin ? 'Agendamento registrado' : 'Solicitação enviada')
+                          : hasSelectedAvailableTime
+                            ? `${isAdmin ? 'Registrar agendamento' : 'Solicitar'} ${selectedTime}`
+                            : 'Novo agendamento'}
                       </h3>
 
                       {serviceSelector}
 
-                      {selectedTime && availableSlots.some((slot) => slot.time === selectedTime) ? (
+                      {hasSelectedAvailableTime && !isAppointmentSubmitted ? (
                         <>
-                      <div style={{ marginBottom: '15px' }}>
-                        <label htmlFor="name" style={{ display: 'block', marginBottom: '5px' }}>Nome:</label>
-                        <input
-                          id="name"
-                          type="text"
-                          placeholder={isAdmin ? 'Nome do cliente' : 'Seu nome para contato'}
-                          value={name || (canBook ? user.name : '')}
-                          onChange={(e) => setName(e.target.value)}
-                          style={{ width: '100%', padding: '8px' }}
-                          required
-                        />
-                      </div>
+                          <div style={{ marginBottom: '15px' }}>
+                            <label htmlFor="name" style={{ display: 'block', marginBottom: '5px' }}>Nome:</label>
+                            <input
+                              id="name"
+                              type="text"
+                              placeholder={isAdmin ? 'Nome do cliente' : 'Seu nome para contato'}
+                              value={name || (canBook ? user.name : '')}
+                              onChange={(e) => setName(e.target.value)}
+                              style={{ width: '100%', padding: '8px' }}
+                              required
+                            />
+                          </div>
 
-                      {canBook && (
-                        <div style={{ marginBottom: '15px' }}>
-                          <label htmlFor="email" style={{ display: 'block', marginBottom: '5px' }}>Email da conta:</label>
-                          <input
-                            id="email"
-                            type="email"
-                            value={user.email}
-                            readOnly
-                            style={{ width: '100%', padding: '8px', backgroundColor: '#f2f2f2' }}
-                          />
+                          {canBook && (
+                            <div style={{ marginBottom: '15px' }}>
+                              <label htmlFor="email" style={{ display: 'block', marginBottom: '5px' }}>Email da conta:</label>
+                              <input
+                                id="email"
+                                type="email"
+                                value={user.email}
+                                readOnly
+                                style={{ width: '100%', padding: '8px', backgroundColor: '#f2f2f2' }}
+                              />
+                            </div>
+                          )}
+
+                          <div style={{ marginBottom: '15px' }}>
+                            <label htmlFor="phone" style={{ display: 'block', marginBottom: '5px' }}>Telefone / WhatsApp:</label>
+                            <input
+                              id="phone"
+                              type="tel"
+                              placeholder="(00) 90000-0000"
+                              value={phone}
+                              onChange={(e) => setPhone(e.target.value)}
+                              style={{ width: '100%', padding: '8px' }}
+                              required
+                            />
+                          </div>
+
+                          <div style={{ marginBottom: '15px' }}>
+                            <label htmlFor="address" style={{ display: 'block', marginBottom: '5px' }}>Endereço completo:</label>
+                            <input
+                              id="address"
+                              type="text"
+                              placeholder="Rua, número, bairro..."
+                              value={address}
+                              onChange={(e) => setAddress(e.target.value)}
+                              style={{ width: '100%', padding: '8px' }}
+                              required
+                            />
+                          </div>
+                        </>
+                      ) : isAppointmentSubmitted ? null : (
+                        <p>Escolha um horário disponível no calendário para preencher os dados do agendamento.</p>
+                      )}
+
+                      {feedback && (
+                        <div
+                          role={feedback.type === 'error' ? 'alert' : 'status'}
+                          style={{
+                            padding: '10px',
+                            marginBottom: '15px',
+                            borderRadius: '4px',
+                            backgroundColor: feedback.type === 'success' ? '#d4edda' : '#f8d7da',
+                            color: feedback.type === 'success' ? '#155724' : '#721c24',
+                          }}
+                        >
+                          {feedback.text}
                         </div>
                       )}
 
-                      <div style={{ marginBottom: '15px' }}>
-                        <label htmlFor="phone" style={{ display: 'block', marginBottom: '5px' }}>Telefone / WhatsApp:</label>
-                        <input
-                          id="phone"
-                          type="tel"
-                          placeholder="(00) 90000-0000"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          style={{ width: '100%', padding: '8px' }}
-                          required
-                        />
-                      </div>
-
-                      <div style={{ marginBottom: '15px' }}>
-                        <label htmlFor="address" style={{ display: 'block', marginBottom: '5px' }}>Endereço completo:</label>
-                        <input
-                          id="address"
-                          type="text"
-                          placeholder="Rua, número, bairro..."
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                          style={{ width: '100%', padding: '8px' }}
-                          required
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={submitting}
-                        style={{
-                          width: '100%',
-                          padding: '12px',
-                          backgroundColor: '#007bff',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: '4px',
-                          fontSize: '16px',
-                          cursor: submitting ? 'not-allowed' : 'pointer',
-                        }}
-                      >
-                        {submitting
-                          ? (isAdmin ? 'Registrando agendamento...' : 'Enviando solicitação...')
-                          : (isAdmin ? 'Registrar agendamento' : 'Confirmar solicitação')}
-                      </button>
-                        </>
-                      ) : (
-                        <p>Escolha um horário disponível no calendário para preencher os dados do agendamento.</p>
+                      {(hasSelectedAvailableTime || isAppointmentSubmitted) && (
+                        <button
+                          type="submit"
+                          disabled={submitting || isAppointmentSubmitted}
+                          style={{
+                            width: '100%',
+                            padding: '12px',
+                            backgroundColor: '#007bff',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: '4px',
+                            fontSize: '16px',
+                            cursor: submitting || isAppointmentSubmitted ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {isAppointmentSubmitted
+                            ? (isAdmin ? 'Agendamento registrado' : 'Solicitação enviada')
+                            : submitting
+                              ? (isAdmin ? 'Registrando agendamento...' : 'Enviando solicitação...')
+                              : (isAdmin ? 'Registrar agendamento' : 'Confirmar solicitação')}
+                        </button>
                       )}
                     </form>
                   )}
