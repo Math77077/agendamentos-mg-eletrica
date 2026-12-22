@@ -1,6 +1,6 @@
-import { useEffect, useState, useContext } from 'react'
+import { useCallback, useEffect, useMemo, useState, useContext } from 'react'
 import { io } from 'socket.io-client'
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api'
 import { AuthContext } from '../contexts/AuthContext';
 import AppHeader from '../components/AppHeader';
@@ -12,6 +12,56 @@ const STATUS_LABELS = {
   confirmed: 'Confirmado',
   cancelled: 'Cancelado',
   completed: 'Concluído',
+};
+const APPOINTMENT_SECTIONS = [
+  { id: 'past', title: 'Concluídos e anteriores' },
+  { id: 'current', title: 'Desta semana' },
+  { id: 'upcoming', title: 'Próximos' },
+];
+
+const getDateKeyInTimeZone = (date) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: APPOINTMENT_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
+const getWeekEndDateKey = (dateKey) => {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  const daysUntilSunday = date.getUTCDay() === 0 ? 0 : 7 - date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() + daysUntilSunday);
+  return date.toISOString().slice(0, 10);
+};
+
+const getAppointmentSection = (appointment, todayKey, weekEndDateKey) => {
+  const appointmentDate = getDateKeyInTimeZone(new Date(appointment.appointmentDate));
+  if (appointment.status === 'completed' || appointmentDate < todayKey) {
+    return 'past';
+  }
+  return appointmentDate <= weekEndDateKey ? 'current' : 'upcoming';
+};
+
+const normalizeSearchText = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase();
+
+const getServiceTagVariant = (title = '') => {
+  const normalizedTitle = String(title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  if (normalizedTitle.includes('carregador')) return 'charger';
+  if (normalizedTitle.includes('instalacao')) return 'installation';
+  if (normalizedTitle.includes('visita tecnica')) return 'technical-visit';
+  if (normalizedTitle.includes('limpeza')) return 'cleaning';
+  if (normalizedTitle.includes('manutencao')) return 'maintenance';
+  return 'default';
 };
 
 const mergeAppointmentUpdate = (appointment, update) => ({
@@ -35,8 +85,27 @@ const toDateTimeInputValue = (date) => {
   return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
 };
 
+const formatAppointmentDateTime = (date) =>
+  new Intl.DateTimeFormat('pt-BR', {
+    timeZone: APPOINTMENT_TIME_ZONE,
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(new Date(date));
+
 export default function List() {
   const [appointments, setAppointments] = useState([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
+  const [searchText, setSearchText] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [expandedSections, setExpandedSections] = useState({
+    past: false,
+    current: true,
+    upcoming: false,
+  });
+  const [pendingScrollId, setPendingScrollId] = useState(null);
+  const todayKey = getDateKeyInTimeZone(new Date());
+  const weekEndDateKey = getWeekEndDateKey(todayKey);
   const [services, setServices] = useState([]);
   const [servicesLoading, setServicesLoading] = useState(true);
   const [servicesError, setServicesError] = useState('');
@@ -50,6 +119,17 @@ export default function List() {
     address: '',
     appointmentDate: ''
   });
+
+  const handleStartEdit = useCallback((item) => {
+    setEditingId(item._id);
+    setEditForm({
+      serviceId: item.service?._id || '',
+      phone: item.phone || '',
+      address: item.address || '',
+      name: item.name || item.user?.name || '',
+      appointmentDate: item.appointmentDate ? toDateTimeInputValue(new Date(item.appointmentDate)) : ''
+    });
+  }, []);
 
   useEffect(() => {
     async function fetchAppointments() {
@@ -98,6 +178,40 @@ export default function List() {
     }
   }, []);
 
+  useEffect(() => {
+    const appointmentId = searchParams.get('appointmentId');
+    if (loading || !appointmentId) {
+      return;
+    }
+
+    const appointment = appointments.find((item) => item._id === appointmentId);
+    if (appointment) {
+      if (appointment.status !== 'completed') {
+        handleStartEdit(appointment);
+      }
+      setExpandedSections((current) => ({
+        ...current,
+        [getAppointmentSection(appointment, todayKey, weekEndDateKey)]: true,
+      }));
+      setPendingScrollId(appointmentId);
+    }
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('appointmentId');
+    setSearchParams(nextParams, { replace: true });
+  }, [appointments, handleStartEdit, loading, searchParams, setSearchParams, todayKey, weekEndDateKey]);
+
+  useEffect(() => {
+    if (!pendingScrollId) {
+      return;
+    }
+
+    document
+      .getElementById(`appointment-row-${pendingScrollId}`)
+      ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    setPendingScrollId(null);
+  }, [expandedSections, pendingScrollId]);
+
   const handleStatusChange = async (id, newStatus) => {
     try {
       const response = await api.patch(`/appointments/${id}/status`, { status: newStatus });
@@ -107,26 +221,60 @@ export default function List() {
           item._id === id ? mergeAppointmentUpdate(item, response.data) : item
         )
       );
+      if (newStatus === 'completed') {
+        setExpandedSections((current) => ({ ...current, past: true }));
+      }
     } catch (error) {
       console.error('Erro ao atualizar status do agendamento:', error);
       alert(`Erro ao atualizar status: ${error.response?.data?.message || 'Falha na requisição'}`);
     }
   };
 
+  const groupedAppointments = useMemo(() => {
+    const groups = { past: [], current: [], upcoming: [] };
+    const query = normalizeSearchText(searchText.trim());
+
+    appointments.forEach((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) {
+        return;
+      }
+
+      const searchableText = normalizeSearchText([
+        item._id,
+        item._id.slice(-5),
+        item.name,
+        item.user?.name,
+        item.service?.title,
+        item.phone,
+        item.address,
+      ].join(' '));
+      if (query && !searchableText.includes(query)) {
+        return;
+      }
+
+      groups[getAppointmentSection(item, todayKey, weekEndDateKey)].push(item);
+    });
+
+    groups.past.sort((first, second) =>
+      new Date(second.appointmentDate) - new Date(first.appointmentDate)
+    );
+
+    return groups;
+  }, [appointments, searchText, statusFilter, todayKey, weekEndDateKey]);
+  const filteredAppointmentCount = APPOINTMENT_SECTIONS.reduce(
+    (count, section) => count + groupedAppointments[section.id].length,
+    0
+  );
+  const appointmentStats = useMemo(() => ({
+    total: appointments.length,
+    pending: appointments.filter((item) => item.status === 'pending').length,
+    confirmed: appointments.filter((item) => item.status === 'confirmed').length,
+    completed: appointments.filter((item) => item.status === 'completed').length,
+  }), [appointments]);
+
   if (loading) {
     return <p>Carregando agendamentos...</p>;
   }
-
-  const handleStartEdit = (item) => {
-    setEditingId(item._id);
-    setEditForm({
-      serviceId: item.service?._id || '',
-      phone: item.phone || '',
-      address: item.address || '',
-      name: item.name || item.user?.name || '',
-      appointmentDate: item.appointmentDate ? toDateTimeInputValue(new Date(item.appointmentDate)) : ''
-    });
-  };
 
   const handleCancelEdit = () => {
     setEditingId(null);
@@ -146,6 +294,10 @@ export default function List() {
       setAppointments((prev) =>
         prev.map((item) => (item._id === id ? response.data : item))
       );
+      setExpandedSections((current) => ({
+        ...current,
+        [getAppointmentSection(response.data, todayKey, weekEndDateKey)]: true,
+      }));
 
       setEditingId(null);
     } catch (error) {
@@ -155,23 +307,132 @@ export default function List() {
   };
 
   return (
-    <main className="page-shell">
-      <AppHeader title="Painel de agendamentos">
-          <Link to="/">Ver calendário</Link>
-          <button type="button" onClick={() => logout()}>Sair</button>
-      </AppHeader>
+    <main className={`page-shell page-shell--admin${sidebarExpanded ? '' : ' page-shell--admin-collapsed'}`}>
+      <aside className={`admin-sidebar${sidebarExpanded ? '' : ' admin-sidebar--collapsed'}`} aria-label="Navegação do painel">
+        <button
+          className="admin-sidebar__toggle"
+          type="button"
+          aria-label={sidebarExpanded ? 'Recolher menu' : 'Expandir menu'}
+          aria-expanded={sidebarExpanded}
+          aria-controls="admin-sidebar-nav"
+          onClick={() => setSidebarExpanded((expanded) => !expanded)}
+        >
+          <span className="admin-sidebar__menu-line" />
+          <span className="admin-sidebar__menu-line" />
+          <span className="admin-sidebar__menu-line" />
+        </button>
+        <nav
+          id="admin-sidebar-nav"
+          className="admin-sidebar__nav"
+          aria-label="Seções do painel"
+          hidden={!sidebarExpanded}
+        >
+          <a className="admin-sidebar__link" href="#overview">Visão geral</a>
+          <a className="admin-sidebar__link" href="#appointments" aria-current="page">Agendamentos</a>
+          <Link className="admin-sidebar__link" to="/">Calendário</Link>
+        </nav>
+      </aside>
 
-      <p>Lista de agendamentos confirmados e pendentes.</p>
-      
+      <div className="admin-dashboard">
+        <section id="overview" aria-label="Visão geral do painel">
+          <AppHeader title="Painel de agendamentos">
+            <button type="button" onClick={() => logout()}>Sair</button>
+          </AppHeader>
+
+          <p>Consulte, pesquise e organize os agendamentos por período e status.</p>
+
+          <div className="appointment-stats" aria-label="Resumo de agendamentos">
+            <article className="appointment-stat">
+              <span>Total</span>
+              <strong>{appointmentStats.total}</strong>
+            </article>
+            <article className="appointment-stat">
+              <span>Pendentes</span>
+              <strong>{appointmentStats.pending}</strong>
+            </article>
+            <article className="appointment-stat">
+              <span>Confirmados</span>
+              <strong>{appointmentStats.confirmed}</strong>
+            </article>
+            <article className="appointment-stat">
+              <span>Concluídos</span>
+              <strong>{appointmentStats.completed}</strong>
+            </article>
+          </div>
+        </section>
+
+        <section id="appointments" aria-label="Lista de agendamentos">
+          <div className="appointment-toolbar" role="search" aria-label="Pesquisar e filtrar agendamentos">
+        <label>
+          Pesquisar
+          <input
+            type="search"
+            value={searchText}
+            onChange={(event) => {
+              setSearchText(event.target.value);
+              if (event.target.value.trim()) {
+                setExpandedSections({ past: true, current: true, upcoming: true });
+              }
+            }}
+            placeholder="Nome, serviço, telefone, endereço ou ID"
+          />
+        </label>
+        <label>
+          Filtrar por status
+          <select
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value);
+              if (event.target.value !== 'all') {
+                setExpandedSections({ past: true, current: true, upcoming: true });
+              }
+            }}
+          >
+            <option value="all">Todos os status</option>
+            {Object.entries(STATUS_LABELS).map(([status, label]) => (
+              <option key={status} value={status}>{label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       {appointments.length === 0 ? (
-        <p>Nenhum agendamento encontrado.</p>  
+        <p>Nenhum agendamento encontrado.</p>
+      ) : filteredAppointmentCount === 0 ? (
+        <p>Nenhum agendamento corresponde à pesquisa e ao filtro selecionados.</p>
       ) : (
-        <ul aria-label="Agendamentos">
-          {appointments.map((item) => {
+        APPOINTMENT_SECTIONS.map(({ id: sectionId, title }) => {
+          const sectionAppointments = groupedAppointments[sectionId];
+
+          return (
+            <section className="appointment-section" key={sectionId}>
+              <h2 className="appointment-section__heading">
+                <button
+                  className="appointment-section__toggle"
+                  type="button"
+                  aria-expanded={expandedSections[sectionId]}
+                  onClick={() => setExpandedSections((current) => ({
+                    ...current,
+                    [sectionId]: !current[sectionId],
+                  }))}
+                >
+                  <span>{title}</span>
+                  <span className="appointment-section__count">{sectionAppointments.length}</span>
+                  <span aria-hidden="true">{expandedSections[sectionId] ? '−' : '+'}</span>
+                </button>
+              </h2>
+
+              {expandedSections[sectionId] && (
+                sectionAppointments.length === 0 ? (
+                  <p className="appointment-section__empty">Nenhum agendamento neste grupo.</p>
+                ) : (
+                  <ul aria-label={title} className="appointment-list">
+                    {sectionAppointments.map((item) => {
             const scheduleIsImmutable = IMMUTABLE_SCHEDULE_STATUSES.includes(item.status);
+            const appointmentIsCompleted = item.status === 'completed';
 
             return (
-            <li key={item._id} style={{ marginBottom: '10px' }}>
+            <li id={`appointment-row-${item._id}`} key={item._id} style={{ marginBottom: '10px' }}>
               {editingId === item._id ? (
                 <form
                   onSubmit={(e) => {
@@ -253,73 +514,87 @@ export default function List() {
                     <button
                       type="submit"
                       style={{ marginRight: '8px' }}
-                      disabled={servicesLoading || Boolean(servicesError)}
+                      disabled={appointmentIsCompleted || servicesLoading || Boolean(servicesError)}
                     >
                       Salvar
                     </button>
-                    <button type="button" onClick={handleCancelEdit}>Cancelar</button>
+                    <button
+                      type="button"
+                      onClick={handleCancelEdit}
+                      disabled={appointmentIsCompleted}
+                    >
+                      Cancelar
+                    </button>
                   </div>
                 </form>
               ) : (
-                <article aria-labelledby={`appointment-${item._id}`}>
-                  <h2 id={`appointment-${item._id}`}>Agendamento {item._id.slice(-5)}</h2>
-                  <dl>
-                    <div>
-                      <dt>Serviço</dt>
-                      <dd>{item.service?.title || 'Não informado'}</dd>
+                <article className="appointment-card" aria-labelledby={`appointment-${item._id}`}>
+                  <div className="appointment-card__top">
+                    <div className="appointment-card__meta">
+                      <span className={`appointment-card__service-tag appointment-card__service-tag--${getServiceTagVariant(item.service?.title)}`}>
+                        {item.service?.title || 'Serviço não informado'}
+                      </span>
+                      <span className="appointment-card__id">#{item._id.slice(-5).toUpperCase()}</span>
                     </div>
-                    <div>
-                      <dt>Cliente</dt>
-                      <dd>{item.name || item.user?.name || 'Não informado'}</dd>
-                    </div>
-                    <div>
-                      <dt>Telefone</dt>
-                      <dd>{item.phone || 'Não informado'}</dd>
-                    </div>
-                    <div>
-                      <dt>Endereço</dt>
-                      <dd>{item.address || 'Não informado'}</dd>
-                    </div>
-                    <div>
-                      <dt>Data</dt>
-                      <dd>{new Date(item.appointmentDate).toLocaleString('pt-BR', {
-                        dateStyle: 'short',
-                        timeStyle: 'short'
-                      })}</dd>
-                    </div>
-                    <div>
-                      <dt>Status</dt>
-                      <dd>
-                        <span className={`status-badge status-badge--${item.status}`}>
-                          {STATUS_LABELS[item.status] || item.status}
-                        </span>
-                      </dd>
-                    </div>
-                  </dl>
+                    <span className={`status-badge status-badge--${item.status}`}>
+                      {STATUS_LABELS[item.status] || item.status}
+                    </span>
+                  </div>
 
-                  <div role="group" aria-label={`Ações do agendamento ${item._id.slice(-5)}`} style={{ marginTop: '5px' }}>
+                  <h2 id={`appointment-${item._id}`} className="appointment-card__title">
+                    <strong>{item.name || item.user?.name || 'Cliente não informado'}</strong>
+                    {'  ·  '}{item.service?.title || 'Serviço não informado'}
+                  </h2>
+
+                  <div className="appointment-card__details">
+                    <div className="appointment-card__detail">
+                      <span className="appointment-card__detail-label">Data e hora</span>
+                      <time className="appointment-card__detail-value" dateTime={item.appointmentDate}>
+                        {formatAppointmentDateTime(item.appointmentDate)}
+                      </time>
+                    </div>
+                    <div className="appointment-card__detail">
+                      <span className="appointment-card__detail-label">Telefone</span>
+                      <span className="appointment-card__detail-value">{item.phone || 'Não informado'}</span>
+                    </div>
+                    <div className="appointment-card__detail">
+                      <span className="appointment-card__detail-label">Endereço</span>
+                      <span className="appointment-card__detail-value">{item.address || 'Não informado'}</span>
+                    </div>
+                  </div>
+
+                  <div className="appointment-card__footer">
+                    {item.createdAt && (
+                      <p className="appointment-card__created">
+                        Criado em: {formatAppointmentDateTime(item.createdAt)}
+                      </p>
+                    )}
+                    <div
+                      className="appointment-card__actions"
+                      role="group"
+                      aria-label={`Ações do agendamento ${item._id.slice(-5)}`}
+                    >
                     <button
                       type="button"
                       onClick={() => handleStartEdit(item)}
-                      disabled={servicesLoading || Boolean(servicesError)}
-                      style={{ marginRight: '8px' }}
+                      disabled={appointmentIsCompleted || servicesLoading || Boolean(servicesError)}
                     >
                       Editar
                     </button>
                     <button
+                      className="appointment-action--confirm"
                       type="button"
                       onClick={() => handleStatusChange(item._id, 'confirmed')}
-                      disabled={item.status === 'confirmed'}
-                      style={{ marginRight: '8px' }}
+                      disabled={appointmentIsCompleted || item.status === 'confirmed'}
                     >
                       Confirmar
                     </button>
 
                     <button
+                      className="appointment-action--cancel"
                       type="button"
                       onClick={() => handleStatusChange(item._id, 'cancelled')}
-                      disabled={item.status === 'cancelled'}
-                      style={{ marginRight: '8px' }}
+                      disabled={appointmentIsCompleted || item.status === 'cancelled'}
                     >
                       Cancelar
                     </button>
@@ -327,18 +602,26 @@ export default function List() {
                     <button
                       type="button"
                       onClick={() => handleStatusChange(item._id, 'completed')}
-                      disabled={item.status === 'completed'}
+                      disabled={appointmentIsCompleted}
                     >
-                      Concluído
+                      Marcar como concluído
                     </button>
+                  </div>
                   </div>
                 </article>
               )}
             </li>
             );
-          })}
-        </ul>
+                    })}
+                  </ul>
+                )
+              )}
+            </section>
+          );
+        })
       )}
+        </section>
+      </div>
     </main>
   );
 }

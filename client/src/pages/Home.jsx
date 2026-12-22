@@ -5,7 +5,7 @@ import { api } from '../services/api';
 import { AuthContext } from '../contexts/AuthContext';
 import AppHeader from '../components/AppHeader';
 
-const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTH_FORMATTER = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const DATE_FORMATTER = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' });
 const APPOINTMENT_STATUS_LABELS = {
@@ -15,16 +15,16 @@ const APPOINTMENT_STATUS_LABELS = {
   cancelled: 'Cancelado',
 };
 const ADMIN_STATUS_ACTIONS = [
-  { status: 'confirmed', label: 'Confirmar' },
-  { status: 'cancelled', label: 'Cancelar' },
-  { status: 'completed', label: 'Concluído' },
+  { status: 'confirmed', label: 'Confirmar', className: 'appointment-action--confirm' },
+  { status: 'cancelled', label: 'Cancelar', className: 'appointment-action--cancel' },
+  { status: 'completed', label: 'Marcar como concluído' },
 ];
 
 const getMonthKey = (date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(1, '0')}`;
 
 const getDateForMonthDay = (year, month, day) =>
-  `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  `${year}-${String(month + 1).padStart(1, '0')}-${String(day).padStart(1, '0')}`;
 
 const formatDate = (dateKey) => DATE_FORMATTER.format(new Date(`${dateKey}T12:00:00Z`));
 
@@ -171,7 +171,7 @@ export default function Home() {
   const availableSlots = selectedDay?.slots.filter((slot) => slot.available) || [];
   const hasSelectedAvailableTime = availableSlots.some((slot) => slot.time === selectedTime);
   const isAppointmentSubmitted = feedback?.type === 'success';
-  const firstWeekday = (new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay() + 6) % 7;
+  const firstWeekday = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay();
   const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
   const calendarCells = [
     ...Array.from({ length: firstWeekday }, (_, index) => ({ key: `empty-${index}` })),
@@ -373,10 +373,12 @@ export default function Home() {
                       <tr key={`week-${weekIndex}`}>
                         {calendarCells.slice(weekIndex * 7, weekIndex * 7 + 7).map((cell) => {
                           const day = cell.data;
+                          const isSunday = cell.date
+                            && new Date(`${cell.date}T12:00:00Z`).getUTCDay() === 0;
                           const dayCannotBeSelected = calendarLoading
                             || (!isAdmin && (day?.isPast || !day?.isOpen));
                           const isSelected = selectedDate === cell.date;
-                          const isUnavailable = day?.isOpen && !day.slots.some((slot) => slot.available);
+                          const isUnavailable = day && (!day.isOpen || !day.slots.some((slot) => slot.available));
 
                           return (
                             <td key={cell.key} style={{ border: '1px solid #ddd', height: '90px', verticalAlign: 'top', padding: '3px' }}>
@@ -398,7 +400,7 @@ export default function Home() {
                                     minHeight: '82px',
                                     border: isSelected ? '2px solid #007bff' : '1px solid transparent',
                                     borderRadius: '4px',
-                                    backgroundColor: isUnavailable ? '#f8d7da' : '#fff',
+                                    backgroundColor: isSunday || isUnavailable ? '#dddddd' : '#fff',
                                     textAlign: 'left',
                                     padding: '4px',
                                     cursor: dayCannotBeSelected ? 'not-allowed' : 'pointer',
@@ -476,12 +478,24 @@ export default function Home() {
                               </span>
                             </div>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/admin?appointmentId=${encodeURIComponent(appointment._id)}`)}
+                                disabled={isUpdating || appointment.status === 'completed'}
+                              >
+                                Editar no painel
+                              </button>
                               {ADMIN_STATUS_ACTIONS.map((action) => (
                                 <button
                                   key={action.status}
+                                  className={action.className}
                                   type="button"
                                   onClick={() => handleAdminStatusChange(appointment._id, action.status)}
-                                  disabled={isUpdating || appointment.status === action.status}
+                                  disabled={
+                                    isUpdating
+                                    || appointment.status === 'completed'
+                                    || appointment.status === action.status
+                                  }
                                 >
                                   {action.label}
                                 </button>
@@ -507,7 +521,7 @@ export default function Home() {
                             className="calendar-slot-button"
                             key={slot.time}
                             type="button"
-                            disabled={!slot.available}
+                            disabled={!slot.available || calendarLoading}
                             aria-pressed={selectedTime === slot.time}
                             onClick={() => {
                               setSelectedTime(slot.time);
@@ -568,7 +582,7 @@ export default function Home() {
 
                       {serviceSelector}
 
-                      {hasSelectedAvailableTime && !isAppointmentSubmitted ? (
+                      {!isAppointmentSubmitted && (
                         <>
                           <div style={{ marginBottom: '15px' }}>
                             <label htmlFor="name" style={{ display: 'block', marginBottom: '5px' }}>Nome:</label>
@@ -622,8 +636,14 @@ export default function Home() {
                             />
                           </div>
                         </>
-                      ) : isAppointmentSubmitted ? null : (
-                        <p>Escolha um horário disponível no calendário para preencher os dados do agendamento.</p>
+                      )}
+
+                      {!hasSelectedAvailableTime && !isAppointmentSubmitted && (
+                        <p>
+                          {calendarLoading
+                            ? 'Atualizando horários disponíveis...'
+                            : 'Escolha um horário disponível no calendário para continuar.'}
+                        </p>
                       )}
 
                       {feedback && (
