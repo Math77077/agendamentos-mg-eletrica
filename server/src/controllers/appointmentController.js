@@ -258,6 +258,12 @@ const updateAppointmentStatus = async (req, res) => {
       return res.status(404).json({ message: 'Appointment not found' });
     }
 
+    if (appointment.status === 'cancelled' && status === 'completed') {
+      return res.status(409).json({
+        message: 'Cancelled appointments cannot be marked as completed',
+      });
+    }
+
     appointment.status = status;
     await appointment.save();
 

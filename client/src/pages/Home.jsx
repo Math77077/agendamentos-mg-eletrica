@@ -4,6 +4,7 @@ import { io } from 'socket.io-client';
 import { api } from '../services/api';
 import { AuthContext } from '../contexts/AuthContext';
 import AppHeader from '../components/AppHeader';
+import AppSidebar from '../components/AppSidebar';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTH_FORMATTER = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -45,6 +46,7 @@ export default function Home() {
   const [selectedService, setSelectedService] = useState(() => location.state?.booking?.serviceId || '');
   const [selectedDate, setSelectedDate] = useState(() => location.state?.booking?.date || '');
   const [selectedTime, setSelectedTime] = useState(() => location.state?.booking?.time || '');
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
@@ -256,6 +258,14 @@ export default function Home() {
   };
 
   const handleAdminStatusChange = async (appointmentId, status) => {
+    const confirmationMessages = {
+      cancelled: 'Tem certeza de que deseja cancelar este agendamento?',
+      completed: 'Tem certeza de que deseja marcar este agendamento como concluído?',
+    };
+    if (confirmationMessages[status] && !window.confirm(confirmationMessages[status])) {
+      return;
+    }
+
     setAppointmentStatusError('');
     setUpdatingAppointmentId(appointmentId);
 
@@ -308,14 +318,25 @@ export default function Home() {
   );
 
   return (
-    <main className="page-shell">
-      <AppHeader title="Solicitar agendamento">
-          {isAdmin && <Link to="/admin">Painel administrativo</Link>}
+    <main className={`page-shell page-shell--with-sidebar${sidebarExpanded ? '' : ' page-shell--with-sidebar-collapsed'}`}>
+      <AppSidebar
+        expanded={sidebarExpanded}
+        onToggle={() => setSidebarExpanded((expanded) => !expanded)}
+      >
+        <a className="admin-sidebar__link" href="#overview">Início</a>
+        <Link className="admin-sidebar__link" to="/" aria-current="page">Calendário</Link>
+        {isAdmin && (
+          <Link className="admin-sidebar__link" to="/admin">Painel administrativo</Link>
+        )}
+      </AppSidebar>
+
+      <div className="calendar-page-content">
+        <AppHeader title="Solicitar agendamento">
           {canBook && <Link to="/meus-agendamentos">Meus agendamentos</Link>}
           {!user && <Link to="/login">Entrar</Link>}
           {!canBook && <Link to="/registro">Cadastro de usuário</Link>}
           {user && <button type="button" onClick={() => logout()}>Sair</button>}
-      </AppHeader>
+        </AppHeader>
 
       {loading || authLoading ? (
         <p>Carregando serviços disponíveis...</p>
@@ -494,6 +515,7 @@ export default function Home() {
                                   disabled={
                                     isUpdating
                                     || appointment.status === 'completed'
+                                    || (appointment.status === 'cancelled' && action.status === 'completed')
                                     || appointment.status === action.status
                                   }
                                 >
@@ -691,6 +713,7 @@ export default function Home() {
           )}
         </>
       )}
+      </div>
     </main>
   );
 }

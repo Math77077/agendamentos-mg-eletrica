@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api'
 import { AuthContext } from '../contexts/AuthContext';
 import AppHeader from '../components/AppHeader';
+import AppSidebar from '../components/AppSidebar';
 
 const APPOINTMENT_TIME_ZONE = 'America/Manaus';
 const IMMUTABLE_SCHEDULE_STATUSES = ['cancelled', 'completed'];
@@ -213,6 +214,14 @@ export default function List() {
   }, [expandedSections, pendingScrollId]);
 
   const handleStatusChange = async (id, newStatus) => {
+    const confirmationMessages = {
+      cancelled: 'Tem certeza de que deseja cancelar este agendamento?',
+      completed: 'Tem certeza de que deseja marcar este agendamento como concluído?',
+    };
+    if (confirmationMessages[newStatus] && !window.confirm(confirmationMessages[newStatus])) {
+      return;
+    }
+
     try {
       const response = await api.patch(`/appointments/${id}/status`, { status: newStatus });
 
@@ -307,31 +316,15 @@ export default function List() {
   };
 
   return (
-    <main className={`page-shell page-shell--admin${sidebarExpanded ? '' : ' page-shell--admin-collapsed'}`}>
-      <aside className={`admin-sidebar${sidebarExpanded ? '' : ' admin-sidebar--collapsed'}`} aria-label="Navegação do painel">
-        <button
-          className="admin-sidebar__toggle"
-          type="button"
-          aria-label={sidebarExpanded ? 'Recolher menu' : 'Expandir menu'}
-          aria-expanded={sidebarExpanded}
-          aria-controls="admin-sidebar-nav"
-          onClick={() => setSidebarExpanded((expanded) => !expanded)}
-        >
-          <span className="admin-sidebar__menu-line" />
-          <span className="admin-sidebar__menu-line" />
-          <span className="admin-sidebar__menu-line" />
-        </button>
-        <nav
-          id="admin-sidebar-nav"
-          className="admin-sidebar__nav"
-          aria-label="Seções do painel"
-          hidden={!sidebarExpanded}
-        >
-          <a className="admin-sidebar__link" href="#overview">Visão geral</a>
-          <a className="admin-sidebar__link" href="#appointments" aria-current="page">Agendamentos</a>
+    <main className={`page-shell page-shell--with-sidebar${sidebarExpanded ? '' : ' page-shell--with-sidebar-collapsed'}`}>
+      <AppSidebar
+        expanded={sidebarExpanded}
+        onToggle={() => setSidebarExpanded((expanded) => !expanded)}
+      >
+          <a className="admin-sidebar__link" href="#overview">Início</a>
           <Link className="admin-sidebar__link" to="/">Calendário</Link>
-        </nav>
-      </aside>
+          <a className="admin-sidebar__link" href="#appointments" aria-current="page">Agendamentos</a>
+      </AppSidebar>
 
       <div className="admin-dashboard">
         <section id="overview" aria-label="Visão geral do painel">
@@ -602,7 +595,7 @@ export default function List() {
                     <button
                       type="button"
                       onClick={() => handleStatusChange(item._id, 'completed')}
-                      disabled={appointmentIsCompleted}
+                      disabled={appointmentIsCompleted || item.status === 'cancelled'}
                     >
                       Marcar como concluído
                     </button>

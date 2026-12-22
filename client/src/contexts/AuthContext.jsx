@@ -59,6 +59,10 @@ export function AuthProvider({ children }) {
   };
 
   const logout = (redirectTo = '/login') => {
+    if (!window.confirm('Tem certeza de que deseja sair da sua conta?')) {
+      return;
+    }
+
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     delete api.defaults.headers.common['Authorization'];

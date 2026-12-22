@@ -84,7 +84,7 @@ a:hover {
   width: min(100% - 32px, 480px);
 }
 
-.page-shell--admin {
+.page-shell--with-sidebar {
   display: grid;
   width: min(100% - 32px, 1440px);
   grid-template-columns: 220px minmax(0, 1fr);
@@ -92,7 +92,7 @@ a:hover {
   gap: 24px;
 }
 
-.page-shell--admin-collapsed {
+.page-shell--with-sidebar-collapsed {
   grid-template-columns: 68px minmax(0, 1fr);
 }
 
@@ -171,7 +171,8 @@ button.admin-sidebar__toggle:not(.calendar-day-button, .calendar-slot-button, .c
   font-weight: 700;
 }
 
-.admin-dashboard {
+.admin-dashboard,
+.calendar-page-content {
   min-width: 0;
 }
 
@@ -788,12 +789,12 @@ li {
 }
 
 @media (max-width: 900px) {
-  .page-shell--admin {
+  .page-shell--with-sidebar {
     grid-template-columns: 190px minmax(0, 1fr);
     gap: 18px;
   }
 
-  .page-shell--admin.page-shell--admin-collapsed {
+  .page-shell--with-sidebar.page-shell--with-sidebar-collapsed {
     grid-template-columns: 68px minmax(0, 1fr);
   }
 
@@ -808,13 +809,13 @@ li {
     width: min(100% - 20px, 980px);
   }
 
-  .page-shell--admin {
+  .page-shell--with-sidebar {
     width: min(100% - 20px, 1440px);
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
   }
 
-  .page-shell--admin.page-shell--admin-collapsed {
+  .page-shell--with-sidebar.page-shell--with-sidebar-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
 
