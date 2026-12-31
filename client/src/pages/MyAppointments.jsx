@@ -10,6 +10,7 @@ const STATUS_LABELS = {
   completed: 'Concluído',
   cancelled: 'Cancelado',
 };
+const CURRENCY_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export default function MyAppointments() {
   const { user, logout } = useContext(AuthContext);
@@ -79,6 +80,22 @@ export default function MyAppointments() {
                   </div>
                   <div><dt>Telefone</dt><dd>{appointment.phone || 'Não informado'}</dd></div>
                   <div><dt>Endereço</dt><dd>{appointment.address || 'Não informado'}</dd></div>
+                  {appointment.panelCount != null && (
+                    <div><dt>Número de placas</dt><dd>{appointment.panelCount}</dd></div>
+                  )}
+                  {appointment.calculatedPrice != null && (
+                    <div>
+                      <dt>Estimativa da limpeza</dt>
+                      <dd>
+                        {appointment.panelCount} × {CURRENCY_FORMATTER.format(appointment.pricePerPanel)}
+                        {' = '}{CURRENCY_FORMATTER.format(appointment.calculatedPrice)}
+                      </dd>
+                    </div>
+                  )}
+                  {appointment.manualPrice != null && (
+                    <div><dt>Valor informado</dt><dd>{CURRENCY_FORMATTER.format(appointment.manualPrice)}</dd></div>
+                  )}
+                  {appointment.notes && <div><dt>Observações</dt><dd>{appointment.notes}</dd></div>}
                 </dl>
               </article>
             </li>

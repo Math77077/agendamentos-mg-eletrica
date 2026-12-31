@@ -25,7 +25,7 @@ export default function Login() {
   return (
     <main className="page-shell page-shell--narrow auth-page">
       <AppHeader title="Entrar na sua conta">
-        <Link to="/">Início</Link>
+        <Link to="/inicio">Início</Link>
       </AppHeader>
 
       <form onSubmit={handleSubmit}>

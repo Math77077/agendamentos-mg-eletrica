@@ -1,5 +1,7 @@
 const Appointment = require('../models/Appointment');
 const Service = require('../models/Service');
+const CalendarBlock = require('../models/CalendarBlock');
+const { calculatePanelPrice } = require('../utils/panelPricing');
 const {
   appointmentValidation,
   appointmentUpdateValidation,
@@ -20,6 +22,11 @@ const {
   localDateTimeToDate,
   parseAppointmentDate,
 } = require('../utils/appointmentAvailability');
+
+const hasValidPanelRates = (service) => service.panelRates
+  && ['upTo20', 'from21To30', 'above30'].every((key) =>
+    Number.isFinite(service.panelRates[key]) && service.panelRates[key] >= 0
+  );
 
 const getAvailabilityData = async (req, res, isAdminView) => {
   try {
@@ -50,9 +57,32 @@ const getAvailabilityData = async (req, res, isAdminView) => {
       },
     };
     const appointments = await Appointment.find(appointmentQuery)
-      .select('appointmentDate service status name')
+      .select('appointmentDate service status name createdByAdmin manualPrice')
       .populate('service', 'title durationMinutes')
       .lean();
+    const monthDays = Array.from({ length: range.daysInMonth }, (_, index) =>
+      `${req.query.month}-${String(index + 1).padStart(2, '0')}`.slice(5)
+    );
+    const blockQuery = {
+      monthDay: { $in: monthDays },
+      ...(requestedService
+        ? { $or: [{ service: null }, { service: requestedService._id }] }
+        : { service: null }),
+    };
+    const calendarBlocks = await CalendarBlock.find(blockQuery)
+      .select('monthDay reason service')
+      .lean();
+    const blocksByMonthDay = new Map();
+    calendarBlocks
+      .sort((first, second) =>
+        Number(String(second.service) === String(requestedService?._id))
+        - Number(String(first.service) === String(requestedService?._id))
+      )
+      .forEach((block) => {
+        if (!blocksByMonthDay.has(block.monthDay)) {
+          blocksByMonthDay.set(block.monthDay, block);
+        }
+      });
 
     const today = dateKeyFromParts(getZonedDateParts(new Date()));
     const days = [];
@@ -60,10 +90,11 @@ const getAvailabilityData = async (req, res, isAdminView) => {
     for (let day = 1; day <= range.daysInMonth; day += 1) {
       const dateKey = `${req.query.month}-${String(day).padStart(2, '0')}`;
       const hours = getBusinessHours(dateKey);
+      const calendarBlock = blocksByMonthDay.get(dateKey.slice(5));
       const isPast = dateKey < today;
       const slots = [];
 
-      if (hours) {
+      if (hours && !calendarBlock) {
         for (
           let minutes = hours.opensAt;
           minutes + (requestedService?.durationMinutes || 15) <= hours.closesAt;
@@ -106,13 +137,16 @@ const getAvailabilityData = async (req, res, isAdminView) => {
             name: appointment.name,
             status: appointment.status,
             serviceTitle: appointment.service?.title || 'Serviço removido',
+            createdByAdmin: appointment.createdByAdmin,
+            manualPrice: appointment.manualPrice,
           };
         })
         .sort((first, second) => first.time.localeCompare(second.time));
 
       days.push({
         date: dateKey,
-        isOpen: Boolean(hours),
+        isOpen: Boolean(hours) && !calendarBlock,
+        ...(calendarBlock ? { closureReason: calendarBlock.reason } : {}),
         isPast,
         slots,
         ...(isAdminView ? { appointments: dayAppointments } : {}),
@@ -138,6 +172,16 @@ const validateAppointmentAvailability = async ({
   service,
   excludeAppointmentId,
 }) => {
+  const appointmentDateParts = getZonedDateParts(appointmentDate);
+  const monthDay = `${appointmentDateParts.month}-${appointmentDateParts.day}`;
+  const calendarBlock = await CalendarBlock.findOne({
+    monthDay,
+    $or: [{ service: null }, { service: service._id }],
+  }).lean();
+  if (calendarBlock) {
+    return `Este serviço está indisponível nesta data: ${calendarBlock.reason}.`;
+  }
+
   if (!isAppointmentTimeWithinBusinessHours(appointmentDate, service.durationMinutes)) {
     return 'O horário escolhido está fora do expediente ou não está mais disponível.';
   }
@@ -170,16 +214,38 @@ const validateAppointmentAvailability = async ({
 
 const createAppointment = async (req, res) => {
   try {
-    const { error } = appointmentValidation(req.body);
+    const { error } = appointmentValidation(req.body, req.user.role === 'admin');
     if (error) {
       return res.status(400).json({ message: error.details[0].message });
     }
 
-    const { serviceId, appointmentDate, name, phone, address, notes } = req.body;
+    const {
+      serviceId,
+      appointmentDate,
+      name,
+      phone,
+      address,
+      notes,
+      panelCount,
+      manualPrice,
+    } = req.body;
 
     const serviceExists = await Service.findById(serviceId);
     if (!serviceExists || !serviceExists.isActive) {
       return res.status(404).json({ message: 'Service not found or inactive' });
+    }
+    if (serviceExists.requiresPanelCount && !Number.isInteger(panelCount)) {
+      return res.status(400).json({ message: 'Informe o número de placas para este serviço.' });
+    }
+    if (serviceExists.panelPricingEnabled
+      && (!serviceExists.requiresPanelCount || !hasValidPanelRates(serviceExists))) {
+      return res.status(409).json({ message: 'A configuração do serviço de cobrança por placa está incompleta.' });
+    }
+    if (!serviceExists.requiresPanelCount && panelCount !== undefined) {
+      return res.status(400).json({ message: 'Este serviço não recebe número de placas.' });
+    }
+    if (req.user.role !== 'admin' && manualPrice !== undefined) {
+      return res.status(403).json({ message: 'Somente o administrador pode informar um valor manual.' });
     }
 
     const availabilityError = await validateAppointmentAvailability({
@@ -190,6 +256,9 @@ const createAppointment = async (req, res) => {
       return res.status(409).json({ message: availabilityError });
     }
 
+    const panelPricing = serviceExists.panelPricingEnabled
+      ? calculatePanelPrice(panelCount, serviceExists.panelRates)
+      : {};
     const appointment = await Appointment.create({
       user: req.user.id,
       service: serviceId,
@@ -198,11 +267,15 @@ const createAppointment = async (req, res) => {
       phone,
       address,
       notes,
+      panelCount,
+      manualPrice,
+      createdByAdmin: req.user.role === 'admin',
+      ...panelPricing,
     });
 
     const populatedAppointment = await Appointment.findById(appointment._id)
       .populate('user', 'name email phone')
-      .populate('service', 'title price durationMinutes');
+      .populate('service', 'title price durationMinutes requiresPanelCount panelPricingEnabled panelRates');
 
     const io = req.app.get('io');
     if (io) {
@@ -219,7 +292,7 @@ const createAppointment = async (req, res) => {
 const getMyAppointments = async (req, res) => {
   try {
     const appointments = await Appointment.find({ user: req.user.id })
-      .populate('service', 'title price durationMinutes')
+      .populate('service', 'title price durationMinutes requiresPanelCount panelPricingEnabled panelRates')
       .sort({ appointmentDate: 1 });
 
     res.status(200).json(appointments);
@@ -232,7 +305,7 @@ const getAllAppointments = async (req, res) => {
   try {
     const appointments = await Appointment.find()
       .populate('user', 'name email phone')
-      .populate('service', 'title price durationMinutes')
+      .populate('service', 'title price durationMinutes requiresPanelCount panelPricingEnabled panelRates')
       .sort({ appointmentDate: 1 });
 
     res.status(200).json(appointments);
@@ -252,6 +325,13 @@ const updateAppointmentStatus = async (req, res) => {
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({ message: 'Invalid status value' });
     }
+    const hasManualPrice = Object.prototype.hasOwnProperty.call(req.body, 'manualPrice');
+    if (hasManualPrice && (status !== 'confirmed'
+      || typeof req.body.manualPrice !== 'number'
+      || !Number.isFinite(req.body.manualPrice)
+      || req.body.manualPrice < 0)) {
+      return res.status(400).json({ message: 'O valor informado para confirmação é inválido.' });
+    }
 
     const appointment = await Appointment.findById(req.params.id);
     if (!appointment) {
@@ -265,11 +345,18 @@ const updateAppointmentStatus = async (req, res) => {
     }
 
     appointment.status = status;
+    if (hasManualPrice) {
+      appointment.manualPrice = req.body.manualPrice;
+    }
     await appointment.save();
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('appointment_updated', { _id: appointment._id, status: appointment.status });
+      io.emit('appointment_updated', {
+        _id: appointment._id,
+        status: appointment.status,
+        manualPrice: appointment.manualPrice,
+      });
       io.emit('availability_changed');
     }
 
@@ -291,10 +378,27 @@ const updateAppointment = async (req, res) => {
       return res.status(404).json({ message: 'Appointment not found' });
     }
 
-    const { serviceId, name, phone, address, appointmentDate } = req.body;
+    const {
+      serviceId,
+      name,
+      phone,
+      address,
+      appointmentDate,
+      notes,
+      panelCount,
+      manualPrice,
+    } = req.body;
     const service = await Service.findById(serviceId);
     if (!service || (!service.isActive && service._id.toString() !== appointment.service.toString())) {
       return res.status(404).json({ message: 'Service not found or inactive' });
+    }
+    const updatedPanelCount = panelCount ?? appointment.panelCount;
+    if (service.requiresPanelCount && !Number.isInteger(updatedPanelCount)) {
+      return res.status(400).json({ message: 'Informe o número de placas para este serviço.' });
+    }
+    if (service.panelPricingEnabled
+      && (!service.requiresPanelCount || !hasValidPanelRates(service))) {
+      return res.status(409).json({ message: 'A configuração do serviço de cobrança por placa está incompleta.' });
     }
 
     const updatedAppointmentDate = parseAppointmentDate(appointmentDate);
@@ -331,9 +435,20 @@ const updateAppointment = async (req, res) => {
     appointment.phone = phone;
     appointment.address = address;
     appointment.appointmentDate = updatedAppointmentDate;
+    appointment.notes = notes ?? appointment.notes;
+    appointment.panelCount = service.requiresPanelCount ? updatedPanelCount : undefined;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'manualPrice')) {
+      appointment.manualPrice = manualPrice ?? undefined;
+    }
+    if (service.panelPricingEnabled) {
+      Object.assign(appointment, calculatePanelPrice(updatedPanelCount, service.panelRates));
+    } else {
+      appointment.pricePerPanel = undefined;
+      appointment.calculatedPrice = undefined;
+    }
     await appointment.save();
     await appointment.populate('user', 'name email phone');
-    await appointment.populate('service', 'title price durationMinutes');
+    await appointment.populate('service', 'title price durationMinutes requiresPanelCount panelPricingEnabled panelRates');
 
     const io = req.app.get('io');
     if (io) {

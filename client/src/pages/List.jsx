@@ -7,6 +7,7 @@ import AppHeader from '../components/AppHeader';
 import AppSidebar from '../components/AppSidebar';
 
 const APPOINTMENT_TIME_ZONE = 'America/Manaus';
+const CURRENCY_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const IMMUTABLE_SCHEDULE_STATUSES = ['cancelled', 'completed'];
 const STATUS_LABELS = {
   pending: 'Pendente',
@@ -113,12 +114,17 @@ export default function List() {
   const [loading, setLoading] = useState(true);
   const { logout } = useContext(AuthContext);
   const [editingId, setEditingId] = useState(null);
+  const [confirmingAppointmentId, setConfirmingAppointmentId] = useState(null);
+  const [confirmationManualPrice, setConfirmationManualPrice] = useState('');
   const [editForm, setEditForm] = useState({
     serviceId: '',
     name: '',
     phone: '',
     address: '',
-    appointmentDate: ''
+    appointmentDate: '',
+    notes: '',
+    panelCount: '',
+    manualPrice: '',
   });
 
   const handleStartEdit = useCallback((item) => {
@@ -128,7 +134,10 @@ export default function List() {
       phone: item.phone || '',
       address: item.address || '',
       name: item.name || item.user?.name || '',
-      appointmentDate: item.appointmentDate ? toDateTimeInputValue(new Date(item.appointmentDate)) : ''
+      appointmentDate: item.appointmentDate ? toDateTimeInputValue(new Date(item.appointmentDate)) : '',
+      notes: item.notes || '',
+      panelCount: item.panelCount?.toString() || '',
+      manualPrice: item.manualPrice?.toString() || '',
     });
   }, []);
 
@@ -213,7 +222,7 @@ export default function List() {
     setPendingScrollId(null);
   }, [expandedSections, pendingScrollId]);
 
-  const handleStatusChange = async (id, newStatus) => {
+  const handleStatusChange = async (id, newStatus, manualPrice) => {
     const confirmationMessages = {
       cancelled: 'Tem certeza de que deseja cancelar este agendamento?',
       completed: 'Tem certeza de que deseja marcar este agendamento como concluído?',
@@ -223,7 +232,10 @@ export default function List() {
     }
 
     try {
-      const response = await api.patch(`/appointments/${id}/status`, { status: newStatus });
+      const response = await api.patch(`/appointments/${id}/status`, {
+        status: newStatus,
+        ...(manualPrice !== undefined ? { manualPrice } : {}),
+      });
 
       setAppointments((prev) =>
         prev.map((item) =>
@@ -233,6 +245,8 @@ export default function List() {
       if (newStatus === 'completed') {
         setExpandedSections((current) => ({ ...current, past: true }));
       }
+      setConfirmingAppointmentId(null);
+      setConfirmationManualPrice('');
     } catch (error) {
       console.error('Erro ao atualizar status do agendamento:', error);
       alert(`Erro ao atualizar status: ${error.response?.data?.message || 'Falha na requisição'}`);
@@ -297,7 +311,10 @@ export default function List() {
         name: editForm.name.trim(),
         phone: editForm.phone.replace(/\D/g, ''),
         address: editForm.address.trim(),
-        appointmentDate: editForm.appointmentDate
+        appointmentDate: editForm.appointmentDate,
+        notes: editForm.notes.trim(),
+        ...(editForm.panelCount !== '' ? { panelCount: Number(editForm.panelCount) } : {}),
+        manualPrice: editForm.manualPrice === '' ? null : Number(editForm.manualPrice),
       });
 
       setAppointments((prev) =>
@@ -321,9 +338,11 @@ export default function List() {
         expanded={sidebarExpanded}
         onToggle={() => setSidebarExpanded((expanded) => !expanded)}
       >
-          <a className="admin-sidebar__link" href="#overview">Início</a>
-          <Link className="admin-sidebar__link" to="/">Calendário</Link>
-          <a className="admin-sidebar__link" href="#appointments" aria-current="page">Agendamentos</a>
+        <Link className="admin-sidebar__link" to="/inicio">Início</Link>
+        <a className="admin-sidebar__link" href="#appointments" aria-current="page">Agendamentos</a>
+        <Link className="admin-sidebar__link" to="/">Calendário</Link>
+        <Link className="admin-sidebar__link" to="/admin/configuracoes">Configurações</Link>
+        <Link className="admin-sidebar__link" to="/admin/blog">Gerenciar blog</Link>
       </AppSidebar>
 
       <div className="admin-dashboard">
@@ -423,6 +442,8 @@ export default function List() {
                     {sectionAppointments.map((item) => {
             const scheduleIsImmutable = IMMUTABLE_SCHEDULE_STATUSES.includes(item.status);
             const appointmentIsCompleted = item.status === 'completed';
+            const editingService = services.find((service) => service._id === editForm.serviceId)
+              || (item.service?._id === editForm.serviceId ? item.service : null);
 
             return (
             <li id={`appointment-row-${item._id}`} key={item._id} style={{ marginBottom: '10px' }}>
@@ -485,6 +506,41 @@ export default function List() {
                       value={editForm.address}
                       onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
                       required
+                    />
+                  </div>
+                  {editingService?.requiresPanelCount && (
+                    <div style={{ marginTop: '8px' }}>
+                      <label htmlFor={`panel-count-${item._id}`}>Número de placas: </label>
+                      <input
+                        id={`panel-count-${item._id}`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={editForm.panelCount}
+                        onChange={(e) => setEditForm({ ...editForm, panelCount: e.target.value })}
+                        required
+                      />
+                    </div>
+                  )}
+                  <div style={{ marginTop: '8px' }}>
+                    <label htmlFor={`manual-price-${item._id}`}>Valor manual (opcional): </label>
+                    <input
+                      id={`manual-price-${item._id}`}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={editForm.manualPrice}
+                      onChange={(e) => setEditForm({ ...editForm, manualPrice: e.target.value })}
+                    />
+                  </div>
+                  <div style={{ marginTop: '8px' }}>
+                    <label htmlFor={`notes-${item._id}`}>Observações: </label>
+                    <textarea
+                      id={`notes-${item._id}`}
+                      value={editForm.notes}
+                      maxLength="1000"
+                      rows="3"
+                      onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
                     />
                   </div>
                   <div style={{ marginTop: '8px' }}>
@@ -554,6 +610,32 @@ export default function List() {
                       <span className="appointment-card__detail-label">Endereço</span>
                       <span className="appointment-card__detail-value">{item.address || 'Não informado'}</span>
                     </div>
+                    {item.panelCount != null && (
+                      <div className="appointment-card__detail">
+                        <span className="appointment-card__detail-label">Número de placas</span>
+                        <span className="appointment-card__detail-value">{item.panelCount}</span>
+                      </div>
+                    )}
+                    {item.calculatedPrice != null && (
+                      <div className="appointment-card__detail">
+                        <span className="appointment-card__detail-label">Estimativa por placas</span>
+                        <span className="appointment-card__detail-value">
+                          {item.panelCount} × {CURRENCY_FORMATTER.format(item.pricePerPanel)} = {CURRENCY_FORMATTER.format(item.calculatedPrice)}
+                        </span>
+                      </div>
+                    )}
+                    {item.manualPrice != null && (
+                      <div className="appointment-card__detail">
+                        <span className="appointment-card__detail-label">Valor informado</span>
+                        <span className="appointment-card__detail-value">{CURRENCY_FORMATTER.format(item.manualPrice)}</span>
+                      </div>
+                    )}
+                    {item.notes && (
+                      <div className="appointment-card__detail">
+                        <span className="appointment-card__detail-label">Observações</span>
+                        <span className="appointment-card__detail-value">{item.notes}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="appointment-card__footer">
@@ -577,7 +659,14 @@ export default function List() {
                     <button
                       className="appointment-action--confirm"
                       type="button"
-                      onClick={() => handleStatusChange(item._id, 'confirmed')}
+                      onClick={() => {
+                        if (item.createdByAdmin) {
+                          handleStatusChange(item._id, 'confirmed');
+                        } else {
+                          setConfirmingAppointmentId(item._id);
+                          setConfirmationManualPrice(item.manualPrice?.toString() || '');
+                        }
+                      }}
                       disabled={appointmentIsCompleted || item.status === 'confirmed'}
                     >
                       Confirmar
@@ -601,6 +690,34 @@ export default function List() {
                     </button>
                   </div>
                   </div>
+                  {confirmingAppointmentId === item._id && (
+                    <form
+                      className="appointment-confirmation-quote"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const value = confirmationManualPrice.trim();
+                        handleStatusChange(
+                          item._id,
+                          'confirmed',
+                          value === '' ? undefined : Number(value)
+                        );
+                      }}
+                    >
+                      <label htmlFor={`confirmation-price-${item._id}`}>
+                        Valor combinado (opcional)
+                        <input
+                          id={`confirmation-price-${item._id}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={confirmationManualPrice}
+                          onChange={(event) => setConfirmationManualPrice(event.target.value)}
+                        />
+                      </label>
+                      <button className="appointment-action--confirm" type="submit">Confirmar agendamento</button>
+                      <button type="button" onClick={() => setConfirmingAppointmentId(null)}>Voltar</button>
+                    </form>
+                  )}
                 </article>
               )}
             </li>

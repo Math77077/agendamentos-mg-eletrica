@@ -22,22 +22,26 @@ const getServiceById = async (req, res) => {
   }
 };
 
+const getAllServices = async (req, res) => {
+  try {
+    const services = await Service.find().sort({ createdAt: 1 });
+    res.status(200).json(services);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error', error: err.message });
+  }
+};
+
 const createService = async (req, res) => {
   try {
     const { error } = serviceValidation(req.body);
     if (error) {
       return res.status(400).json({ message: error.details[0].message });
     }
+    if (req.body.panelPricingEnabled && !req.body.requiresPanelCount) {
+      return res.status(400).json({ message: 'A cobrança por placa exige informar a quantidade de placas.' });
+    }
 
-    const { title, description, durationMinutes, price, isActive } = req.body;
-
-    const service = await Service.create({
-      title,
-      description,
-      durationMinutes,
-      price,
-      isActive,
-    });
+    const service = await Service.create(req.body);
 
     res.status(201).json(service);
   } catch (err) {
@@ -50,6 +54,9 @@ const updateService = async (req, res) => {
     const { error } = serviceValidation(req.body);
     if (error) {
       return res.status(400).json({ message: error.details[0].message });
+    }
+    if (req.body.panelPricingEnabled && !req.body.requiresPanelCount) {
+      return res.status(400).json({ message: 'A cobrança por placa exige informar a quantidade de placas.' });
     }
 
     const service = await Service.findById(req.params.id);
@@ -86,6 +93,7 @@ const deleteService = async (req, res) => {
 module.exports = {
   getServices,
   getServiceById,
+  getAllServices,
   createService,
   updateService,
   deleteService,

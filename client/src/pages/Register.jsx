@@ -41,7 +41,7 @@ export default function Register() {
   return (
     <main className="page-shell page-shell--narrow auth-page">
       <AppHeader title="Criar conta de usuário">
-        <Link to="/">Início</Link>
+        <Link to="/inicio">Início</Link>
       </AppHeader>
       <p>O cadastro é para clientes. Contas administrativas são criadas separadamente.</p>
 

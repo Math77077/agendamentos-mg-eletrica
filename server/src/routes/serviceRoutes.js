@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   getServices,
   getServiceById,
+  getAllServices,
   createService,
   updateService,
   deleteService,
@@ -10,6 +11,7 @@ const {
 const { protect, isAdmin } = require('../middlewares/authMiddleware');
 
 router.get('/', getServices);
+router.get('/admin/all', protect, isAdmin, getAllServices);
 router.get('/:id', getServiceById);
 
 router.post('/', protect, isAdmin, createService);

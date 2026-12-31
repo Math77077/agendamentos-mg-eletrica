@@ -39,6 +39,26 @@ const appointmentSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    panelCount: {
+      type: Number,
+      min: 1,
+    },
+    pricePerPanel: {
+      type: Number,
+      min: 0,
+    },
+    calculatedPrice: {
+      type: Number,
+      min: 0,
+    },
+    manualPrice: {
+      type: Number,
+      min: 0,
+    },
+    createdByAdmin: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

@@ -9,6 +9,7 @@ import AppSidebar from '../components/AppSidebar';
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTH_FORMATTER = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const DATE_FORMATTER = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' });
+const CURRENCY_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const APPOINTMENT_STATUS_LABELS = {
   pending: 'Pendente',
   confirmed: 'Confirmado',
@@ -44,12 +45,16 @@ export default function Home() {
   const canCreateAppointment = canBook || isAdmin;
   const [services, setServices] = useState([]);
   const [selectedService, setSelectedService] = useState(() => location.state?.booking?.serviceId || '');
+  const selectedServiceDetails = services.find((service) => service._id === selectedService);
   const [selectedDate, setSelectedDate] = useState(() => location.state?.booking?.date || '');
   const [selectedTime, setSelectedTime] = useState(() => location.state?.booking?.time || '');
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [panelCount, setPanelCount] = useState('');
+  const [notes, setNotes] = useState('');
+  const [manualPrice, setManualPrice] = useState('');
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -63,6 +68,8 @@ export default function Home() {
   const [feedback, setFeedback] = useState(null);
   const [updatingAppointmentId, setUpdatingAppointmentId] = useState(null);
   const [appointmentStatusError, setAppointmentStatusError] = useState('');
+  const [confirmingAppointmentId, setConfirmingAppointmentId] = useState(null);
+  const [confirmationManualPrice, setConfirmationManualPrice] = useState('');
 
   useEffect(() => {
     async function fetchServices() {
@@ -192,6 +199,7 @@ export default function Home() {
     const customerName = name.trim() || user?.name?.trim() || '';
     const normalizedPhone = phone.replace(/\D/g, '');
     const normalizedAddress = address.trim();
+    const parsedPanelCount = panelCount === '' ? undefined : Number(panelCount);
     const missingFields = [];
 
     if (!selectedService) missingFields.push('serviço');
@@ -200,6 +208,10 @@ export default function Home() {
     if (!customerName) missingFields.push('nome');
     if (!normalizedPhone) missingFields.push('telefone / WhatsApp');
     if (!normalizedAddress) missingFields.push('endereço completo');
+    if (selectedServiceDetails?.requiresPanelCount
+      && (!Number.isInteger(parsedPanelCount) || parsedPanelCount < 1)) {
+      missingFields.push('número de placas');
+    }
 
     if (missingFields.length > 0) {
       setFeedback({
@@ -236,12 +248,18 @@ export default function Home() {
         name: customerName,
         phone: normalizedPhone,
         address: normalizedAddress,
+        notes: notes.trim(),
+        ...(selectedServiceDetails?.requiresPanelCount ? { panelCount: parsedPanelCount } : {}),
+        ...(isAdmin && manualPrice !== '' ? { manualPrice: Number(manualPrice) } : {}),
       });
 
       setFeedback({ type: 'success', text: 'Agendamento solicitado com sucesso!' });
       setName('');
       setPhone('');
       setAddress('');
+      setPanelCount('');
+      setNotes('');
+      setManualPrice('');
       await fetchAvailability();
     } catch (error) {
       console.error('Erro ao solicitar agendamento:', error);
@@ -257,7 +275,7 @@ export default function Home() {
     }
   };
 
-  const handleAdminStatusChange = async (appointmentId, status) => {
+  const handleAdminStatusChange = async (appointmentId, status, manualPriceValue) => {
     const confirmationMessages = {
       cancelled: 'Tem certeza de que deseja cancelar este agendamento?',
       completed: 'Tem certeza de que deseja marcar este agendamento como concluído?',
@@ -270,7 +288,12 @@ export default function Home() {
     setUpdatingAppointmentId(appointmentId);
 
     try {
-      await api.patch(`/appointments/${appointmentId}/status`, { status });
+      await api.patch(`/appointments/${appointmentId}/status`, {
+        status,
+        ...(manualPriceValue !== undefined ? { manualPrice: manualPriceValue } : {}),
+      });
+      setConfirmingAppointmentId(null);
+      setConfirmationManualPrice('');
       await fetchAvailability();
     } catch (error) {
       console.error('Erro ao atualizar status do agendamento:', error);
@@ -292,6 +315,7 @@ export default function Home() {
 
   const handleServiceChange = (event) => {
     setSelectedService(event.target.value);
+    setPanelCount('');
     setSelectedTime('');
     setFeedback(null);
     setCalendarLoading(true);
@@ -323,10 +347,14 @@ export default function Home() {
         expanded={sidebarExpanded}
         onToggle={() => setSidebarExpanded((expanded) => !expanded)}
       >
-        <a className="admin-sidebar__link" href="#overview">Início</a>
+        <Link className="admin-sidebar__link" to="/inicio">Início</Link>
         <Link className="admin-sidebar__link" to="/" aria-current="page">Calendário</Link>
         {isAdmin && (
-          <Link className="admin-sidebar__link" to="/admin">Painel administrativo</Link>
+          <>
+            <Link className="admin-sidebar__link" to="/admin">Painel administrativo</Link>
+            <Link className="admin-sidebar__link" to="/admin/configuracoes">Configurações</Link>
+            <Link className="admin-sidebar__link" to="/admin/blog">Gerenciar blog</Link>
+          </>
         )}
       </AppSidebar>
 
@@ -414,7 +442,7 @@ export default function Home() {
                                   }}
                                   disabled={dayCannotBeSelected}
                                   aria-pressed={isSelected}
-                                  aria-label={`${cell.date}${!day.isOpen ? ', sem atendimento' : isUnavailable ? ', sem horários disponíveis' : ''}`}
+                                  aria-label={`${cell.date}${!day.isOpen ? `, ${day.closureReason || 'sem atendimento'}` : isUnavailable ? ', sem horários disponíveis' : ''}`}
                                   style={{
                                     width: '100%',
                                     height: '100%',
@@ -429,6 +457,14 @@ export default function Home() {
                                   }}
                                 >
                                   <strong>{Number(cell.date.slice(-2))}</strong>
+                                  {isAdmin && day.closureReason && (
+                                    <div
+                                      title={day.closureReason}
+                                      style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', fontSize: '10px' }}
+                                    >
+                                      {day.closureReason}
+                                    </div>
+                                  )}
                                   {isAdmin ? (
                                     <div style={{ fontSize: '11px', marginTop: '3px' }}>
                                       {day.appointments?.slice(0, 3).map((appointment, index) => (
@@ -454,7 +490,7 @@ export default function Home() {
                                   ) : (
                                     <div style={{ fontSize: '11px', marginTop: '4px' }}>
                                       {!day.isOpen
-                                        ? 'Sem atendimento'
+                                        ? (day.closureReason || 'Sem atendimento')
                                         : isUnavailable
                                           ? 'Indisponível'
                                           : `${day.slots.filter((slot) => slot.available).length} horários livres`}
@@ -482,6 +518,9 @@ export default function Home() {
               {selectedDate && selectedDay && (
                 <section aria-labelledby="selected-day-heading">
                   <h2 id="selected-day-heading">{formatDate(selectedDate)}</h2>
+                  {selectedDay.closureReason && (
+                    <p role="status">Indisponível: {selectedDay.closureReason}</p>
+                  )}
 
                   {isAdmin && selectedDay.appointments?.length > 0 && (
                     <ul aria-label="Agendamentos do dia" style={{ padding: 0, listStyle: 'none' }}>
@@ -511,7 +550,14 @@ export default function Home() {
                                   key={action.status}
                                   className={action.className}
                                   type="button"
-                                  onClick={() => handleAdminStatusChange(appointment._id, action.status)}
+                                  onClick={() => {
+                                    if (action.status === 'confirmed' && !appointment.createdByAdmin) {
+                                      setConfirmingAppointmentId(appointment._id);
+                                      setConfirmationManualPrice(appointment.manualPrice?.toString() || '');
+                                    } else {
+                                      handleAdminStatusChange(appointment._id, action.status);
+                                    }
+                                  }}
                                   disabled={
                                     isUpdating
                                     || appointment.status === 'completed'
@@ -523,6 +569,34 @@ export default function Home() {
                                 </button>
                               ))}
                             </div>
+                            {confirmingAppointmentId === appointment._id && (
+                              <form
+                                className="appointment-confirmation-quote"
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  const value = confirmationManualPrice.trim();
+                                  handleAdminStatusChange(
+                                    appointment._id,
+                                    'confirmed',
+                                    value === '' ? undefined : Number(value)
+                                  );
+                                }}
+                              >
+                                <label htmlFor={`calendar-confirmation-price-${appointment._id}`}>
+                                  Valor combinado (opcional)
+                                  <input
+                                    id={`calendar-confirmation-price-${appointment._id}`}
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={confirmationManualPrice}
+                                    onChange={(event) => setConfirmationManualPrice(event.target.value)}
+                                  />
+                                </label>
+                                <button className="appointment-action--confirm" type="submit">Confirmar agendamento</button>
+                                <button type="button" onClick={() => setConfirmingAppointmentId(null)}>Voltar</button>
+                              </form>
+                            )}
                           </li>
                         );
                       })}
@@ -655,6 +729,68 @@ export default function Home() {
                               onChange={(e) => setAddress(e.target.value)}
                               style={{ width: '100%', padding: '8px' }}
                               required
+                            />
+                          </div>
+
+                          {selectedServiceDetails?.requiresPanelCount && (
+                            <div style={{ marginBottom: '15px' }}>
+                              <label htmlFor="panel-count" style={{ display: 'block', marginBottom: '5px' }}>
+                                Número de placas:
+                              </label>
+                              <input
+                                id="panel-count"
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={panelCount}
+                                onChange={(event) => setPanelCount(event.target.value)}
+                                style={{ width: '100%', padding: '8px' }}
+                                required
+                              />
+                              {selectedServiceDetails.panelPricingEnabled && Number.isInteger(Number(panelCount)) && Number(panelCount) > 0 && (
+                                <p role="status" style={{ marginTop: '6px' }}>
+                                  Valor estimado: {CURRENCY_FORMATTER.format(
+                                    Number(panelCount) * (
+                                      Number(panelCount) <= 20
+                                        ? selectedServiceDetails.panelRates.upTo20
+                                        : Number(panelCount) <= 30
+                                          ? selectedServiceDetails.panelRates.from21To30
+                                          : selectedServiceDetails.panelRates.above30
+                                    )
+                                  )}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {isAdmin && (
+                            <div style={{ marginBottom: '15px' }}>
+                              <label htmlFor="manual-price" style={{ display: 'block', marginBottom: '5px' }}>
+                                Valor informado pelo administrador (opcional):
+                              </label>
+                              <input
+                                id="manual-price"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={manualPrice}
+                                onChange={(event) => setManualPrice(event.target.value)}
+                                style={{ width: '100%', padding: '8px' }}
+                              />
+                            </div>
+                          )}
+
+                          <div style={{ marginBottom: '15px' }}>
+                            <label htmlFor="appointment-notes" style={{ display: 'block', marginBottom: '5px' }}>
+                              Observações (opcional):
+                            </label>
+                            <textarea
+                              id="appointment-notes"
+                              value={notes}
+                              onChange={(event) => setNotes(event.target.value)}
+                              maxLength="1000"
+                              rows="3"
+                              style={{ width: '100%', padding: '8px' }}
                             />
                           </div>
                         </>
