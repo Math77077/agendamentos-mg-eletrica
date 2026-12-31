@@ -1,13 +1,13 @@
 const { calculatePanelPrice } = require('../utils/panelPricing');
 
-const rates = { upTo20: 25, from21To30: 22, above30: 20 };
+const rates = { upTo20: 30, from21To30: 25, above30: 22 };
 
 describe('Tiered solar panel pricing', () => {
   it.each([
-    [20, 25, 500],
-    [21, 22, 462],
-    [30, 22, 660],
-    [31, 20, 620],
+    [20, 30, 600],
+    [21, 25, 525],
+    [40, 25, 1000],
+    [41, 22, 902],
   ])('uses the correct rate for %i panels', (panelCount, pricePerPanel, calculatedPrice) => {
     expect(calculatePanelPrice(panelCount, rates)).toEqual({ pricePerPanel, calculatedPrice });
   });

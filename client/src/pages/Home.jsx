@@ -753,7 +753,7 @@ export default function Home() {
                                     Number(panelCount) * (
                                       Number(panelCount) <= 20
                                         ? selectedServiceDetails.panelRates.upTo20
-                                        : Number(panelCount) <= 30
+                                        :                                         Number(panelCount) <= 40
                                           ? selectedServiceDetails.panelRates.from21To30
                                           : selectedServiceDetails.panelRates.above30
                                     )

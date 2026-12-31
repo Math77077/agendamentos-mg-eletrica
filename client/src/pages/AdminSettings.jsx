@@ -13,7 +13,7 @@ const EMPTY_SERVICE = {
   isActive: true,
   requiresPanelCount: false,
   panelPricingEnabled: false,
-  panelRates: { upTo20: '25', from21To30: '22', above30: '20' },
+  panelRates: { upTo20: '30', from21To30: '25', above30: '22' },
 };
 
 const EMPTY_BLOCK = { date: '', reason: '', serviceId: '' };
@@ -27,9 +27,9 @@ const toServiceForm = (service) => ({
   requiresPanelCount: Boolean(service.requiresPanelCount),
   panelPricingEnabled: Boolean(service.panelPricingEnabled),
   panelRates: {
-    upTo20: String(service.panelRates?.upTo20 ?? 25),
-    from21To30: String(service.panelRates?.from21To30 ?? 22),
-    above30: String(service.panelRates?.above30 ?? 20),
+    upTo20: String(service.panelRates?.upTo20 ?? 30),
+    from21To30: String(service.panelRates?.from21To30 ?? 25),
+    above30: String(service.panelRates?.above30 ?? 22),
   },
 });
 
@@ -125,7 +125,7 @@ export default function AdminSettings() {
         price: service.price,
         isActive: !service.isActive,
         ...(service.panelPricingEnabled
-          ? { panelRates: service.panelRates || { upTo20: 25, from21To30: 22, above30: 20 } }
+          ? { panelRates: service.panelRates || { upTo20: 30, from21To30: 25, above30: 22 } }
           : {}),
       });
       setSuccessMessage(service.isActive ? 'Serviço desativado.' : 'Serviço ativado.');
@@ -293,7 +293,7 @@ export default function AdminSettings() {
                           />
                         </label>
                         <label>
-                          De 21 a 30 placas (R$/placa)
+                          De 21 a 40 placas (R$/placa)
                           <input
                             type="number"
                             min="0"
@@ -307,7 +307,7 @@ export default function AdminSettings() {
                           />
                         </label>
                         <label>
-                          Acima de 30 placas (R$/placa)
+                          Acima de 40 placas (R$/placa)
                           <input
                             type="number"
                             min="0"

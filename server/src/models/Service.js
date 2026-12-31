@@ -46,9 +46,9 @@ const serviceSchema = new mongoose.Schema(
     },
     panelRates: {
       type: new mongoose.Schema({
-        upTo20: { type: Number, min: 0, default: 25 },
-        from21To30: { type: Number, min: 0, default: 22 },
-        above30: { type: Number, min: 0, default: 20 },
+        upTo20: { type: Number, min: 0, default: 30 },
+        from21To30: { type: Number, min: 0, default: 25 },
+        above30: { type: Number, min: 0, default: 22 },
       }, { _id: false }),
       default() {
         return this.panelPricingEnabled || normalizeTitle(this.title).includes('limpeza')

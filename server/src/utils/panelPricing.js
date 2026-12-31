@@ -1,7 +1,7 @@
 const calculatePanelPrice = (panelCount, rates) => {
   const pricePerPanel = panelCount <= 20
     ? rates.upTo20
-    : panelCount <= 30
+    : panelCount <= 40
       ? rates.from21To30
       : rates.above30;
 
